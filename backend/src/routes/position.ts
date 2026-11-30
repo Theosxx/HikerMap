@@ -6,6 +6,7 @@ import { prisma } from "../lib/prisma";
 const router = Router();
 
 const positionSchema = z.object({
+  deviceId: z.string().min(1).max(50),
   counter: z.number().int().nonnegative(),
   status: z.enum(["FIX", "NOFIX"]),
   latitude: z.number().min(-90).max(90),
@@ -30,7 +31,7 @@ router.post("/", async (req: Request, res: Response) => {
   }
 
   const data = parsed.data;
-  const deviceId = "gateway-1";
+  const deviceId = data.deviceId;
   const receivedAt = new Date();
 
   try {
