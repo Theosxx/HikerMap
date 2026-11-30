@@ -34,33 +34,34 @@ router.post("/", async (req: Request, res: Response) => {
   const deviceId = data.deviceId;
   const receivedAt = new Date();
 
-  try {
+    try {
+    const { deviceId, ...positionData } = data;
+
     const position = await prisma.position.upsert({
       where: {
         deviceId_counter: {
           deviceId,
-          counter: data.counter,
+          counter: positionData.counter,
         },
       },
       update: {
-        status: data.status,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        altitude: data.altitude,
-        satellites: data.satellites,
-        hdop: data.hdop,
-        rssi: data.rssi,
-        snr: data.snr,
+        status: positionData.status,
+        latitude: positionData.latitude,
+        longitude: positionData.longitude,
+        altitude: positionData.altitude,
+        satellites: positionData.satellites,
+        hdop: positionData.hdop,
+        rssi: positionData.rssi,
+        snr: positionData.snr,
         receivedAt,
       },
       create: {
         deviceId,
-        ...data,
+        ...positionData,
         receivedAt,
       },
     });
 
-    // Tandai perangkat aktif setelah paket diterima.
     await prisma.deviceMonitorState.upsert({
       where: { deviceId },
       update: { isOffline: false },
