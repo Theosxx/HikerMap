@@ -38,33 +38,41 @@ router.post("/", async (req: Request, res: Response) => {
   const receivedAt = new Date();
 
   try {
-    const position = await prisma.position.upsert({
-      where: {
-        deviceId_counter: {
-          deviceId,
-          counter: positionData.counter,
+    // Gunakan transaksi agar Position dan DeviceMonitorState tersimpan bersamaan
+    // atau gagal bersamaan.
+    const result = await prisma.$transaction(async (tx) => {
+      const position = await tx.position.upsert({
+        where: {
+          deviceId_counter: {
+            deviceId,
+            counter: positionData.counter,
+          },
         },
-      },
-      update: {
-        ...positionData,
-        receivedAt,
-      },
-      create: {
-        deviceId,
-        ...positionData,
-        receivedAt,
-      },
-    });
+        update: {
+          ...positionData,
+          receivedAt,
+        },
+        create: {
+          deviceId,
+          ...positionData,
+          receivedAt,
+        },
+      });
 
-    await prisma.deviceMonitorState.upsert({
-      where: { deviceId },
-      update: { isOffline: false, lastSeenAt: receivedAt },
-      create: { deviceId, isOffline: false, lastSeenAt: receivedAt },
+      // Hapus lastSeenAt jika belum menambahkannya ke schema.prisma
+      // Jika sudah ditambahkan, biarkan seperti ini:
+      await tx.deviceMonitorState.upsert({
+        where: { deviceId },
+        update: { isOffline: false, lastSeenAt: receivedAt },
+        create: { deviceId, isOffline: false, lastSeenAt: receivedAt },
+      });
+
+      return position;
     });
 
     return res.status(200).json({
       message: "Posisi berhasil disimpan",
-      data: position,
+      data: result,
     });
   } catch (error) {
     console.error("Gagal menyimpan posisi:", error);

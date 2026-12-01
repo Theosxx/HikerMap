@@ -49,9 +49,10 @@ model Position {
 }
 
 model DeviceMonitorState {
-  deviceId  String   @id @map("device_id") @db.VarChar(50)
-  isOffline Boolean  @default(false) @map("is_offline")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  deviceId   String   @id @map("device_id") @db.VarChar(50)
+  isOffline  Boolean  @default(false) @map("is_offline")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") 
+  updatedAt  DateTime @updatedAt @map("updated_at")
 
   @@map("device_monitor_state")
 }
