@@ -2,11 +2,50 @@
 import { notifyAdmin } from "../lib/onesignal";
 import { prisma } from "../lib/prisma";
 
-const DEVICE_ID = "gateway-1";
-const TIMEOUT_MS = 120_000;
+const TIMEOUT_MS = 300_000;
 const CHECK_INTERVAL_MS = 15_000;
 
 let checking = false;
+
+async function checkSingleDevice(
+  deviceId: string,
+  lastReceivedAt: Date,
+  wasOffline: boolean
+) {
+  const elapsed = Date.now() - lastReceivedAt.getTime();
+  const isCurrentlyOffline = elapsed >= TIMEOUT_MS;
+
+  if (isCurrentlyOffline && !wasOffline) {
+    await notifyAdmin(
+      "Peringatan HikerMap",
+      `Node ${deviceId} tidak terdeteksi selama 5 menit. Periksa koneksi LoRa dan gateway.`
+    );
+
+    await prisma.deviceMonitorState.upsert({
+      where: { deviceId },
+      create: { deviceId, isOffline: true, lastSeenAt: lastReceivedAt },
+      update: { isOffline: true, lastSeenAt: lastReceivedAt },
+    });
+
+    console.log(`[MONITOR] ${deviceId} dinyatakan offline`);
+    return;
+  }
+
+  if (!isCurrentlyOffline && wasOffline) {
+    await notifyAdmin(
+      "Koneksi HikerMap Pulih",
+      `Node ${deviceId} kembali terdeteksi. Paket posisi sudah diterima kembali.`
+    );
+
+    await prisma.deviceMonitorState.upsert({
+      where: { deviceId },
+      create: { deviceId, isOffline: false, lastSeenAt: lastReceivedAt },
+      update: { isOffline: false, lastSeenAt: lastReceivedAt },
+    });
+
+    console.log(`[MONITOR] ${deviceId} kembali online`);
+  }
+}
 
 async function checkDeviceStatus() {
   // Hindari pemeriksaan yang tumpang tindih.
@@ -14,48 +53,34 @@ async function checkDeviceStatus() {
   checking = true;
 
   try {
-    const latest = await prisma.position.findFirst({
-      where: { deviceId: DEVICE_ID },
-      orderBy: { receivedAt: "desc" },
+    const latestPerDevice = await prisma.position.groupBy({
+      by: ["deviceId"],
+      _max: { receivedAt: true },
     });
 
     // Jangan menyatakan offline sebelum pernah ada paket.
-    if (!latest) return;
+    if (latestPerDevice.length === 0) return;
 
-    const state = await prisma.deviceMonitorState.findUnique({
-      where: { deviceId: DEVICE_ID },
+    const states = await prisma.deviceMonitorState.findMany({
+      where: {
+        deviceId: { in: latestPerDevice.map((entry) => entry.deviceId) },
+      },
     });
+    const stateByDevice = new Map(states.map((s) => [s.deviceId, s]));
 
-    const elapsed = Date.now() - latest.receivedAt.getTime();
-    const isCurrentlyOffline = elapsed >= TIMEOUT_MS;
+    for (const entry of latestPerDevice) {
+      const lastReceivedAt = entry._max.receivedAt;
+      if (!lastReceivedAt) continue;
 
-    if (isCurrentlyOffline && !state?.isOffline) {
-      await notifyAdmin(
-        "Peringatan HikerMap",
-        `Node ${DEVICE_ID} tidak terdeteksi selama 5 menit. Periksa koneksi LoRa dan gateway.`
-      );
-
-      await prisma.deviceMonitorState.upsert({
-        where: { deviceId: DEVICE_ID },
-        create: { deviceId: DEVICE_ID, isOffline: true },
-        update: { isOffline: true },
-      });
-
-      console.log(`[MONITOR] ${DEVICE_ID} dinyatakan offline`);
-    }
-
-    if (!isCurrentlyOffline && state?.isOffline) {
-      await notifyAdmin(
-        "Koneksi HikerMap Pulih",
-        `Node ${DEVICE_ID} kembali terdeteksi. Paket posisi sudah diterima kembali.`
-      );
-
-      await prisma.deviceMonitorState.update({
-        where: { deviceId: DEVICE_ID },
-        data: { isOffline: false },
-      });
-
-      console.log(`[MONITOR] ${DEVICE_ID} kembali online`);
+      const wasOffline = stateByDevice.get(entry.deviceId)?.isOffline ?? false;
+      try {
+        await checkSingleDevice(entry.deviceId, lastReceivedAt, wasOffline);
+      } catch (error) {
+        console.error(
+          `[MONITOR] Gagal memeriksa status node ${entry.deviceId}:`,
+          error
+        );
+      }
     }
   } catch (error) {
     console.error("[MONITOR] Gagal memeriksa status node:", error);

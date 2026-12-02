@@ -63,7 +63,7 @@ router.post("/", async (req: Request, res: Response) => {
       // Jika sudah ditambahkan, biarkan seperti ini:
       await tx.deviceMonitorState.upsert({
         where: { deviceId },
-        update: { isOffline: false, lastSeenAt: receivedAt },
+        update: { lastSeenAt: receivedAt },
         create: { deviceId, isOffline: false, lastSeenAt: receivedAt },
       });
 
