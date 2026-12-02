@@ -21,9 +21,10 @@ app.use(
     ],
     allowedHeaders: [
       "Content-Type",
+      "Authorization",
       "ngrok-skip-browser-warning",
     ],
-    methods: ["GET", "POST", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   })
 );
 

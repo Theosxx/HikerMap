@@ -81,19 +81,20 @@ router.post("/", async (req: Request, res: Response) => {
     });
   }
 });
-
 // GET /api/positions?deviceId=NODE-001
 router.get("/", async (req: Request, res: Response) => {
-  const q = queryDeviceSchema.safeParse(req.query);
-  if (!q.success) {
+  const rawDeviceId =
+    typeof req.query.deviceId === "string" ? req.query.deviceId.trim() : "";
+
+  if (req.query.deviceId !== undefined && (!rawDeviceId || rawDeviceId.length > 50)) {
     return res.status(400).json({ message: "Parameter deviceId tidak valid" });
   }
 
   try {
     const positions = await prisma.position.findMany({
-      where: { deviceId: q.data.deviceId },
+      where: rawDeviceId ? { deviceId: rawDeviceId } : undefined,
       orderBy: { receivedAt: "desc" },
-      take: 100,
+      take: 200,
     });
 
     return res.status(200).json({
